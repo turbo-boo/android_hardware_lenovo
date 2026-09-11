@@ -37,6 +37,18 @@
 //
 // The sources are a copy of that AOSP directory - the same implementation
 // Qualcomm shipped as a prebuilt blob.
+//
+// Session library shim
+// --------------------
+// libaudioserviceexampleimpl.so was built against
+// android.hardware.bluetooth.audio-V4 and calls the session library's
+// BluetoothAudioSession::IsSessionReady(), the overload with no argument, which
+// the current library no longer has. It cannot be repaired and the platform
+// library should not be patched, so the missing entry point is provided by
+// libbluetooth_audio_session_aidl_lenovo, built from BluetoothAudioSessionShim
+// in this directory. The device tree adds it to the prebuilt's DT_NEEDED in
+// extract-files.py.
+//
 // AIDL version
 // ------------
 // Built against the latest frozen version, android.hardware.bluetooth.audio-V5,
@@ -97,5 +109,24 @@ lenovo_bluetooth_audio_config {
     ],
     static_libs: [
         "btaudiohal_flags_c_lib",
+    ],
+}
+
+// Supplies BluetoothAudioSession::IsSessionReady() for prebuilts that were
+// built against android.hardware.bluetooth.audio-V4, where the session library
+// still had that overload. See the header comment.
+lenovo_bluetooth_audio_config {
+    name: "libbluetooth_audio_session_aidl_lenovo",
+    vendor: true,
+    soong_config_variables: {
+        enabled: {
+            enabled: true,
+            srcs: [
+                "BluetoothAudioSessionShim.cpp",
+            ],
+        },
+    },
+    shared_libs: [
+        "libbluetooth_audio_session_aidl",
     ],
 }

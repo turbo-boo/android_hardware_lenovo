@@ -7,6 +7,7 @@ Lenovo device support code that does not belong in a device tree.
 | Module | Install path | Description |
 | ------ | ------------ | ----------- |
 | `android.hardware.lenovo.bluetooth.audio-impl` | `/vendor/lib64/android.hardware.lenovo.bluetooth.audio-impl.so` | Bluetooth audio provider, built against `android.hardware.bluetooth.audio-V5`. Declares the `IBluetoothAudioProviderFactory/default` instance in its VINTF fragment. |
+| `libbluetooth_audio_session_aidl_lenovo` | `/vendor/lib64/libbluetooth_audio_session_aidl_lenovo.so` | Supplies `BluetoothAudioSession::IsSessionReady()`, which the session library no longer has, for prebuilts built against `android.hardware.bluetooth.audio-V4`. |
 
 ## Soong options
 
@@ -24,6 +25,7 @@ SOONG_CONFIG_LENOVO_BLUETOOTH_AUDIO := enabled
 SOONG_CONFIG_LENOVO_BLUETOOTH_AUDIO_enabled := true
 
 PRODUCT_PACKAGES += android.hardware.lenovo.bluetooth.audio-impl
+PRODUCT_PACKAGES += libbluetooth_audio_session_aidl_lenovo
 ```
 
 ## Why the module keeps a name of its own
@@ -54,6 +56,32 @@ repository has to be modified: the AOSP module is simply never installed.
 The one thing that then has to follow is the consumer: the prebuilt carries a
 `DT_NEEDED` for the name Qualcomm's blob used, and the device tree retargets it
 to this module's SONAME in `extract-files.py`.
+
+## Session library shim
+
+`libaudioserviceexampleimpl.so` also calls into the AIDL session library, and it
+was built against `android.hardware.bluetooth.audio-V4`:
+
+```
+libaudioserviceexampleimpl.so
+  -> BluetoothAudioSession::IsSessionReady()   (was libbluetooth_audio_session_aidl.so)
+```
+
+That overload with no argument no longer exists. It was split into a public
+`IsSessionReady(bool is_primary_hal)` and a private `IsSessionReadyInternal()`,
+used by the library itself. The two differ in one respect: `IsSessionReady()`
+applies an LE Audio software offload adjustment, and only when
+`is_primary_hal` is false.
+
+`IsSessionReady(true)` therefore skips that adjustment and computes the plain
+readiness check, which is what the removed overload did. This is not only what
+the source says but what the prebuilt itself did: its `IsSessionReady()` neither
+reads `persist.vendor.audio.leaudio_sw_offload` nor references the flag.
+
+Repairing the prebuilt is not possible and patching the platform library is not
+desirable, so `libbluetooth_audio_session_aidl_lenovo` provides that one symbol
+and nothing else, using the pattern `hardware/lineage/compat` establishes for
+such shims.
 
 ## AIDL version
 
