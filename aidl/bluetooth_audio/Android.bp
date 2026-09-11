@@ -1,0 +1,99 @@
+//
+// SPDX-FileCopyrightText: 2026 The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// Bluetooth audio provider (android.hardware.bluetooth.audio).
+//
+// Enabled from the device tree:
+//
+//   SOONG_CONFIG_NAMESPACES += LENOVO_BLUETOOTH_AUDIO
+//   SOONG_CONFIG_LENOVO_BLUETOOTH_AUDIO := enabled
+//   SOONG_CONFIG_LENOVO_BLUETOOTH_AUDIO_enabled := true
+//   PRODUCT_PACKAGES += android.hardware.lenovo.bluetooth.audio-impl
+//
+// Why a module name of our own with a stem
+// ----------------------------------------
+// On this device the audio HAL is a prebuilt, and it carries the AOSP example
+// service implementation (libaudioserviceexampleimpl.so) which binds the
+// provider in its ModuleBluetooth constructor:
+//
+//   libaudiocorehal.{default,qti}.so
+//     -> libaudioserviceexampleimpl.so
+//          -> android.hardware.bluetooth.audio-impl.so  (this module)
+//
+// That consumer resolves the provider through an undefined reference to
+// createIBluetoothAudioProviderFactory(), so the output file and its SONAME
+// have to be exactly the AOSP ones. The module name cannot be: AOSP declares
+// the same name in hardware/interfaces/bluetooth/audio/aidl/default, and a
+// prebuilt cannot arbitrate between two source modules. The stem therefore
+// pins the output file, and the SONAME follows the stem.
+//
+// The sources are a copy of that AOSP directory - the same implementation
+// Qualcomm shipped as a prebuilt blob. The AOSP module of the same name is left
+// untouched and is never installed, because nothing in this product lists it in
+// PRODUCT_PACKAGES. No platform repository is modified.
+//
+// AIDL version
+// ------------
+// Built against the latest frozen version, android.hardware.bluetooth.audio-V5,
+// and bluetooth_audio.xml declares version 5 to match. Measured difference
+// between the generated V4 and V5 headers: 8 of 195 files differ, two of them
+// only in the version constant and hash. Every structural change is in an
+// LE Audio type. See README.md for the measured layout comparison.
+soong_config_module_type {
+    name: "lenovo_bluetooth_audio_config",
+    module_type: "cc_library_shared",
+    config_namespace: "LENOVO_BLUETOOTH_AUDIO",
+    bool_variables: ["enabled"],
+    properties: [
+        "enabled",
+        "srcs",
+        "vintf_fragments",
+    ],
+}
+
+lenovo_bluetooth_audio_config {
+    name: "android.hardware.lenovo.bluetooth.audio-impl",
+    stem: "android.hardware.bluetooth.audio-impl",
+    vendor: true,
+    defaults: [
+        "aconfig_lib_cc_static_link.defaults",
+        "latest_android_hardware_bluetooth_audio_ndk_shared",
+    ],
+    soong_config_variables: {
+        enabled: {
+            enabled: true,
+            srcs: [
+                "A2dpOffloadAudioProvider.cpp",
+                "A2dpOffloadCodecAac.cpp",
+                "A2dpOffloadCodecFactory.cpp",
+                "A2dpOffloadCodecSbc.cpp",
+                "A2dpSoftwareAudioProvider.cpp",
+                "BluetoothAudioProvider.cpp",
+                "BluetoothAudioProviderFactory.cpp",
+                "HearingAidAudioProvider.cpp",
+                "HfpOffloadAudioProvider.cpp",
+                "HfpSoftwareAudioProvider.cpp",
+                "LeAudioOffloadAudioProvider.cpp",
+                "LeAudioSoftwareAudioProvider.cpp",
+                "service.cpp",
+            ],
+            vintf_fragments: ["bluetooth_audio.xml"],
+        },
+    },
+    export_include_dirs: ["."],
+    header_libs: ["libhardware_headers"],
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+        "libcutils",
+        "libfmq",
+        "liblog",
+        "libbluetooth_audio_session_aidl",
+        "server_configurable_flags",
+    ],
+    static_libs: [
+        "btaudiohal_flags_c_lib",
+    ],
+}
