@@ -12,28 +12,31 @@
 //   SOONG_CONFIG_LENOVO_BLUETOOTH_AUDIO_enabled := true
 //   PRODUCT_PACKAGES += android.hardware.lenovo.bluetooth.audio-impl
 //
-// Why a module name of our own with a stem
-// ----------------------------------------
+// How it gets loaded
+// ------------------
 // On this device the audio HAL is a prebuilt, and it carries the AOSP example
 // service implementation (libaudioserviceexampleimpl.so) which binds the
 // provider in its ModuleBluetooth constructor:
 //
 //   libaudiocorehal.{default,qti}.so
 //     -> libaudioserviceexampleimpl.so
-//          -> android.hardware.bluetooth.audio-impl.so  (this module)
+//          -> createIBluetoothAudioProviderFactory()   (this module)
 //
-// That consumer resolves the provider through an undefined reference to
-// createIBluetoothAudioProviderFactory(), so the output file and its SONAME
-// have to be exactly the AOSP ones. The module name cannot be: AOSP declares
-// the same name in hardware/interfaces/bluetooth/audio/aidl/default, and a
-// prebuilt cannot arbitrate between two source modules. The stem therefore
-// pins the output file, and the SONAME follows the stem.
+// That prebuilt carries a DT_NEEDED for the name Qualcomm's blob used. The
+// device tree retargets it to this module's SONAME in extract-files.py, so the
+// library has a name of its own instead of shadowing the AOSP module that
+// declares the same output file.
+//
+// Building it under the AOSP name is not possible: AOSP declares a module of
+// that name in hardware/interfaces/bluetooth/audio/aidl/default, and two
+// modules producing the same file is a hard error in the ninja graph
+// ("multiple rules generate .../symbols/vendor/lib64/<name>.so") whether or not
+// the AOSP one is installed. `prefer` cannot arbitrate, because it only picks
+// between a prebuilt and a source module. Keeping a name of our own is also why
+// no platform repository needs to be modified.
 //
 // The sources are a copy of that AOSP directory - the same implementation
-// Qualcomm shipped as a prebuilt blob. The AOSP module of the same name is left
-// untouched and is never installed, because nothing in this product lists it in
-// PRODUCT_PACKAGES. No platform repository is modified.
-//
+// Qualcomm shipped as a prebuilt blob.
 // AIDL version
 // ------------
 // Built against the latest frozen version, android.hardware.bluetooth.audio-V5,
@@ -55,7 +58,6 @@ soong_config_module_type {
 
 lenovo_bluetooth_audio_config {
     name: "android.hardware.lenovo.bluetooth.audio-impl",
-    stem: "android.hardware.bluetooth.audio-impl",
     vendor: true,
     defaults: [
         "aconfig_lib_cc_static_link.defaults",

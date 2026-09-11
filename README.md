@@ -6,7 +6,7 @@ Lenovo device support code that does not belong in a device tree.
 
 | Module | Install path | Description |
 | ------ | ------------ | ----------- |
-| `android.hardware.lenovo.bluetooth.audio-impl` | `/vendor/lib64/android.hardware.bluetooth.audio-impl.so` | Bluetooth audio provider, built against `android.hardware.bluetooth.audio-V5`. Declares the `IBluetoothAudioProviderFactory/default` instance in its VINTF fragment. |
+| `android.hardware.lenovo.bluetooth.audio-impl` | `/vendor/lib64/android.hardware.lenovo.bluetooth.audio-impl.so` | Bluetooth audio provider, built against `android.hardware.bluetooth.audio-V5`. Declares the `IBluetoothAudioProviderFactory/default` instance in its VINTF fragment. |
 
 ## Soong options
 
@@ -26,7 +26,7 @@ SOONG_CONFIG_LENOVO_BLUETOOTH_AUDIO_enabled := true
 PRODUCT_PACKAGES += android.hardware.lenovo.bluetooth.audio-impl
 ```
 
-## Why the module name is not the AOSP one
+## Why the module keeps a name of its own
 
 The audio HAL on the affected device is a prebuilt, and it carries the AOSP
 example service implementation (`libaudioserviceexampleimpl.so`), which binds
@@ -35,20 +35,25 @@ the provider in its `ModuleBluetooth` constructor:
 ```
 libaudiocorehal.{default,qti}.so
   -> libaudioserviceexampleimpl.so
-       -> android.hardware.bluetooth.audio-impl.so   (this module)
+       -> createIBluetoothAudioProviderFactory()   (this module)
 ```
 
-That consumer resolves the provider through an undefined reference to
-`createIBluetoothAudioProviderFactory()`, so the output file and its SONAME must
-be exactly the AOSP ones. The module name cannot be: AOSP declares the same name
-in `hardware/interfaces/bluetooth/audio/aidl/default`, and `prefer` only
-arbitrates prebuilts against source modules, not two source modules. The module
-name is therefore namespaced and `stem` pins the output file; the SONAME follows
-the stem.
+Building the provider under the AOSP name is not possible. AOSP declares a
+module of that name in `hardware/interfaces/bluetooth/audio/aidl/default`, and
+two modules producing the same output file is a hard error in the ninja graph,
+whether or not the AOSP one is installed:
 
-The AOSP module of the same name is left untouched. It is only ever built if a
-product lists it in `PRODUCT_PACKAGES`, which this one does not. No platform
-repository is modified by using this module.
+```
+multiple rules generate out/target/product/<device>/symbols/vendor/lib64/android.hardware.bluetooth.audio-impl.so
+```
+
+`prefer` cannot arbitrate, because it only chooses between a prebuilt and a
+source module. Giving this module a name of its own is also why no platform
+repository has to be modified: the AOSP module is simply never installed.
+
+The one thing that then has to follow is the consumer: the prebuilt carries a
+`DT_NEEDED` for the name Qualcomm's blob used, and the device tree retargets it
+to this module's SONAME in `extract-files.py`.
 
 ## AIDL version
 
