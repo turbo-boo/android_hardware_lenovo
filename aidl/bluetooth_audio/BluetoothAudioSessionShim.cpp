@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 
-#include "BluetoothAudioSessionShim.h"
+#include "BluetoothAudioSession.h"
 
 namespace aidl::android::hardware::bluetooth::audio {
 

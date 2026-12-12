@@ -7,7 +7,7 @@ Lenovo device support code that does not belong in a device tree.
 | Module | Install path | Description |
 | ------ | ------------ | ----------- |
 | `android.hardware.lenovo.bluetooth.audio-impl` | `/vendor/lib64/android.hardware.lenovo.bluetooth.audio-impl.so` | Bluetooth audio provider, built against `android.hardware.bluetooth.audio-V5`. Declares the `IBluetoothAudioProviderFactory/default` instance in its VINTF fragment. |
-| `libbluetooth_audio_session_aidl_lenovo` | `/vendor/lib64/libbluetooth_audio_session_aidl_lenovo.so` | Supplies `BluetoothAudioSession::IsSessionReady()`, which the session library no longer has, for prebuilts built against `android.hardware.bluetooth.audio-V4`. |
+| `libbluetooth_audio_session_aidl_lenovo` | `/vendor/lib64/libbluetooth_audio_session_aidl_lenovo.so` | The Android 16 AIDL session library, built against `android.hardware.bluetooth.audio-V5`, plus the `BluetoothAudioSession::IsSessionReady()` overload that prebuilts built against `android.hardware.bluetooth.audio-V4` still call. |
 
 ## Soong options
 
@@ -57,10 +57,23 @@ The one thing that then has to follow is the consumer: the prebuilt carries a
 `DT_NEEDED` for the name Qualcomm's blob used, and the device tree retargets it
 to this module's SONAME in `extract-files.py`.
 
-## Session library shim
+## Session library
 
 `libaudioserviceexampleimpl.so` also calls into the AIDL session library, and it
-was built against `android.hardware.bluetooth.audio-V4`:
+was built against `android.hardware.bluetooth.audio-V4`. It passes AIDL types
+by value (`GetAudioConfig()` returns an `AudioConfiguration`), so the session
+library it shares with the provider must use a matching layout. The platform
+library is built against V6, where those types grew (see below), so
+`libbluetooth_audio_session_aidl_lenovo` is the Android 16 session library built
+against V5. The device tree points the prebuilt at it instead of the platform
+library in `extract-files.py`.
+
+Two parts of the Android 16 library are left out: the LE Audio software
+offload path, whose libraries are only visible to `hardware/interfaces` and
+which the device never enables (`persist.vendor.audio.leaudio_sw_offload`), and
+the HIDL middleware, which nothing in this process calls.
+
+The prebuilt also calls an overload that no longer exists:
 
 ```
 libaudioserviceexampleimpl.so
@@ -78,16 +91,11 @@ readiness check, which is what the removed overload did. This is not only what
 the source says but what the prebuilt itself did: its `IsSessionReady()` neither
 reads `persist.vendor.audio.leaudio_sw_offload` nor references the flag.
 
-Repairing the prebuilt is not possible and patching the platform library is not
-desirable, so `libbluetooth_audio_session_aidl_lenovo` provides that one symbol
-and nothing else, using the pattern `hardware/lineage/compat` establishes for
-such shims.
-
 ## AIDL version
 
-The provider is built against the latest frozen version
-(`android.hardware.bluetooth.audio-V5`) and the VINTF fragment declares version
-5 to match.
+The provider and the session library are built against
+`android.hardware.bluetooth.audio-V5`, and the VINTF fragment declares version 5
+to match.
 
 Measured difference between the generated V4 and V5 headers: 8 of 195 files
 differ. `IBluetoothAudioPort.h` and `IBluetoothAudioProviderFactory.h` differ
@@ -106,7 +114,7 @@ Measured layout of the types that cross the provider boundary, V4 versus V5:
 
 | Type | V4 | V5 | |
 | ---- | -- | -- | - |
-| `AudioConfiguration` | 112 | 112 | same |
+| `AudioConfiguration` | 120 | 120 | same |
 | `PresentationPosition` | 32 | 32 | same |
 | `AudioContext` | 4 | 4 | same |
 | `CodecCapabilities` | 168 | 168 | same |
@@ -124,3 +132,7 @@ Measured layout of the types that cross the provider boundary, V4 versus V5:
 
 Every type whose layout differs is an LE Audio capability payload. The types
 carried by the A2DP and HFP paths are identical between the two versions.
+
+The platform session library on Android 17 is built against V6, where
+`AudioConfiguration` is 128 bytes and `LeAudioConfiguration` 112 (104 in V4 and
+V5), which is why the session library is built here.

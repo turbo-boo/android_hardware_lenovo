@@ -35,27 +35,29 @@
 // between a prebuilt and a source module. Keeping a name of our own is also why
 // no platform repository needs to be modified.
 //
-// The sources are a copy of that AOSP directory - the same implementation
-// Qualcomm shipped as a prebuilt blob.
+// The sources are a copy of that AOSP directory as of Android 16 - the same
+// implementation Qualcomm shipped as a prebuilt blob.
 //
-// Session library shim
-// --------------------
-// libaudioserviceexampleimpl.so was built against
-// android.hardware.bluetooth.audio-V4 and calls the session library's
-// BluetoothAudioSession::IsSessionReady(), the overload with no argument, which
-// the current library no longer has. It cannot be repaired and the platform
-// library should not be patched, so the missing entry point is provided by
-// libbluetooth_audio_session_aidl_lenovo, built from BluetoothAudioSessionShim
-// in this directory. The device tree adds it to the prebuilt's DT_NEEDED in
-// extract-files.py.
+// Session library
+// ---------------
+// libaudioserviceexampleimpl.so runs in the same process and was built against
+// android.hardware.bluetooth.audio-V4. It calls into the session library with
+// AIDL types by value (GetAudioConfig() returns an AudioConfiguration), so the
+// session library must use a layout that matches V4. The platform library now
+// builds against V6, where AudioConfiguration grows from 120 to 128 bytes on
+// arm64; V4 and V5 are both 120.
+//
+// libbluetooth_audio_session_aidl_lenovo is therefore the Android 16 session
+// library (session/) built against V5, plus BluetoothAudioSessionShim, the
+// no-argument IsSessionReady() the V4 prebuilt still calls. The device tree
+// points the prebuilt at it instead of the platform library in
+// extract-files.py, so the provider and the prebuilt share one session state.
 //
 // AIDL version
 // ------------
-// Built against the latest frozen version, android.hardware.bluetooth.audio-V5,
-// and bluetooth_audio.xml declares version 5 to match. Measured difference
-// between the generated V4 and V5 headers: 8 of 195 files differ, two of them
-// only in the version constant and hash. Every structural change is in an
-// LE Audio type. See README.md for the measured layout comparison.
+// Built against android.hardware.bluetooth.audio-V5, and bluetooth_audio.xml
+// declares version 5 to match. Between V4 and V5 every structural change is in
+// an LE Audio type, and none of them changes the size of AudioConfiguration.
 soong_config_module_type {
     name: "lenovo_bluetooth_audio_config",
     module_type: "cc_library_shared",
@@ -71,10 +73,7 @@ soong_config_module_type {
 lenovo_bluetooth_audio_config {
     name: "android.hardware.lenovo.bluetooth.audio-impl",
     vendor: true,
-    defaults: [
-        "aconfig_lib_cc_static_link.defaults",
-        "latest_android_hardware_bluetooth_audio_ndk_shared",
-    ],
+    defaults: ["aconfig_lib_cc_static_link.defaults"],
     soong_config_variables: {
         enabled: {
             enabled: true,
@@ -99,12 +98,13 @@ lenovo_bluetooth_audio_config {
     export_include_dirs: ["."],
     header_libs: ["libhardware_headers"],
     shared_libs: [
+        "android.hardware.bluetooth.audio-V5-ndk",
         "libbase",
         "libbinder_ndk",
+        "libbluetooth_audio_session_aidl_lenovo",
         "libcutils",
         "libfmq",
         "liblog",
-        "libbluetooth_audio_session_aidl",
         "server_configurable_flags",
     ],
     static_libs: [
@@ -112,9 +112,11 @@ lenovo_bluetooth_audio_config {
     ],
 }
 
-// Supplies BluetoothAudioSession::IsSessionReady() for prebuilts that were
-// built against android.hardware.bluetooth.audio-V4, where the session library
-// still had that overload. See the header comment.
+// The Android 16 session library, built against V5. See the header comment.
+// Left out: the LE Audio software offload path, whose libraries are only
+// visible to hardware/interfaces and which this device never enables
+// (persist.vendor.audio.leaudio_sw_offload), and the HIDL middleware, which
+// nothing in this process calls.
 lenovo_bluetooth_audio_config {
     name: "libbluetooth_audio_session_aidl_lenovo",
     vendor: true,
@@ -123,10 +125,44 @@ lenovo_bluetooth_audio_config {
             enabled: true,
             srcs: [
                 "BluetoothAudioSessionShim.cpp",
+                "session/BluetoothAudioCodecs.cpp",
+                "session/BluetoothAudioSession.cpp",
+                "session/BluetoothHfpCodecsProvider.cpp",
+                "session/BluetoothLeAudioAseConfigurationSettingProvider.cpp",
+                "session/BluetoothLeAudioCodecsProvider.cpp",
             ],
         },
     },
+    export_include_dirs: ["session"],
+    header_libs: [
+        "libhardware_headers",
+        "libxsdc-utils",
+    ],
     shared_libs: [
-        "libbluetooth_audio_session_aidl",
+        "android.hardware.bluetooth.audio-V5-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "libcutils",
+        "libflatbuffers-cpp",
+        "libfmq",
+        "liblog",
+        "libxml2",
+    ],
+    // The schemas and data files only gained fields since Android 16.
+    generated_sources: [
+        "hfp_codec_capabilities",
+        "le_audio_codec_capabilities",
+    ],
+    generated_headers: [
+        "AIDLLeAudioSetConfigSchemas_h",
+        "hfp_codec_capabilities",
+        "le_audio_codec_capabilities",
+    ],
+    required: [
+        "aidl_audio_set_configurations_bfbs",
+        "aidl_audio_set_scenarios_bfbs",
+        "aidl_default_audio_set_configurations_json",
+        "aidl_default_audio_set_scenarios_json",
+        "hfp_codec_capabilities_xml",
     ],
 }
